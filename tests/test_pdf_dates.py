@@ -135,7 +135,9 @@ class Extraction(unittest.TestCase):
             self.assertEqual(read(data, mode)['pdf_status'], 'ok')
         self.assertEqual(read(data, 'bad_range')['pdf_status'], 'full_read_required')
         self.assertEqual(read(data, 'bad_range', allow_full=True)['pdf_status'], 'ok')
-        self.assertEqual(read(data, 'forbidden')['pdf_status'], 'http_error')
+        self.assertEqual(read(data, 'forbidden')['pdf_status'], 'access_denied')
+        denied = read(data, 'forbidden', allow_full=True)
+        self.assertEqual((denied['pdf_status'], denied['pdf_requests']), ('access_denied', 2))
         self.assertEqual(read(b'<html>sign in</html>', allow_full=True)['pdf_status'], 'not_pdf')
 
     def test_ignore_range_and_limits(self):

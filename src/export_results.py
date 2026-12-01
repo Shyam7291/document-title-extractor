@@ -11,7 +11,7 @@ def export(workbook, output):
     try:
         rows = book['PDF dates'].values
         headers = list(next(rows))
-        first = ['pdf_created', 'pdf_modified', 'pdf_status', 'pdf_review']
+        first = ['pdf_created', 'pdf_modified', 'pdf_status', 'pdf_date_source', 'pdf_dates_verified_utc', 'pdf_review']
         order = [headers.index(name) for name in first]
         order.extend(i for i, name in enumerate(headers) if name not in first)
         output.parent.mkdir(parents=True, exist_ok=True)

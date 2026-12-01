@@ -38,7 +38,7 @@ jobs:
           if [[ "$ALLOW_FULL" == "true" ]]; then args+=(--allow-full); fi
           input=data/input/links.csv
           if [[ -f data/input/links.xlsx ]]; then input=data/input/links.xlsx; fi
-          python src/pdf_dates.py "$input" "${args[@]}" -o "$RUNNER_TEMP/pdf_dates.xlsx"
+          python src/pdf_dates.py "$input" "${args[@]}" --previous-results data/output/pdf_dates.csv -o "$RUNNER_TEMP/pdf_dates.xlsx"
           python src/export_results.py "$RUNNER_TEMP/pdf_dates.xlsx" data/output/pdf_dates.csv
       - name: Publish the CSV to this branch
         run: |

@@ -45,7 +45,8 @@ FIELDS = ('created', 'modified')
 COLUMNS = ('pdf_created', 'pdf_modified', 'pdf_status', 'pdf_review',
            'created_source', 'modified_source', 'info_created_raw', 'info_modified_raw',
            'xmp_created_raw', 'xmp_modified_raw', 'pdf_parser', 'pdf_transfer',
-           'pdf_bytes_read', 'pdf_file_bytes', 'pdf_requests', 'pdf_detail', 'pdf_precision_note')
+           'pdf_bytes_read', 'pdf_file_bytes', 'pdf_requests', 'pdf_detail', 'pdf_precision_note',
+           'pdf_date_source', 'pdf_dates_verified_utc')
 
 
 class Problem(Exception):
@@ -139,6 +140,8 @@ class Remote:
                         raise Changed()
                     if ranged and r.status_code == 403 and self.allow_full:
                         raise NeedFull('Server rejected the range request (HTTP 403).')
+                    if r.status_code == 403:
+                        raise Problem('access_denied', 'HTTP 403. The host refused this request.')
                     if ranged and r.status_code in {400, 405, 406, 416, 501}:
                         raise NeedFull(f'Server rejected the byte range (HTTP {r.status_code}).')
                     if r.status_code not in {200, 206}:
@@ -486,7 +489,7 @@ class Evidence:
         elif {'info', 'xmp'} <= self.checked:
             status = 'no_dates'
         else:
-            priority = ('resource_changed', 'password_required', 'full_read_required', 'size_limit',
+            priority = ('resource_changed', 'password_required', 'access_denied', 'full_read_required', 'size_limit',
                         'not_pdf', 'http_error', 'network_error', 'timeout', 'parse_error')
             codes = {e.code for e, _ in self.issues}
             status = next((c for c in priority if c in codes), 'parse_error')
@@ -605,6 +608,8 @@ def extract(client, url, allow_full=False, full_cap=64 * MIB, password=''):
 
 def result(evidence, remote):
     row = evidence.row()
+    if row['pdf_created'] or row['pdf_modified']:
+        row.update(pdf_date_source='live', pdf_dates_verified_utc=datetime.now(timezone.utc).isoformat(timespec='seconds'))
     row.update(pdf_transfer=remote.transfer, pdf_bytes_read=remote.bytes_read,
                pdf_file_bytes=remote.size, pdf_requests=remote.calls)
     return row
@@ -742,6 +747,32 @@ def save_results(path, headers, rows, urls, results):
         wb.close()
 
 
+def retain_verified_dates(results, previous_csv, url_column):
+    """Carry forward dated observations only after a denied or declined read."""
+    if not previous_csv.is_file():
+        return
+    with previous_csv.open(encoding='utf-8-sig', newline='') as f:
+        for prior in csv.DictReader(f):
+            url, _ = clean_url(prior.get(url_column))
+            row = results.get(url)
+            if not row or row['pdf_status'] not in {'access_denied', 'full_read_required'}:
+                continue
+            if row.get('pdf_created') or row.get('pdf_modified'):
+                continue
+            if not prior.get('pdf_dates_verified_utc') or prior.get('pdf_date_source') not in {'live', 'last_verified'}:
+                continue
+            if not (prior.get('pdf_created') or prior.get('pdf_modified')):
+                continue
+            for col in ('pdf_created', 'pdf_modified', 'created_source', 'modified_source',
+                        'info_created_raw', 'info_modified_raw', 'xmp_created_raw', 'xmp_modified_raw',
+                        'pdf_precision_note', 'pdf_dates_verified_utc'):
+                row[col] = prior.get(col, '')
+            row['pdf_date_source'] = 'last_verified'
+            notice = 'Showing previously verified dates.'
+            review = prior.get('pdf_review', '').removeprefix(notice).strip()
+            row['pdf_review'] = (notice + ' ' + review).strip()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', type=Path, help='CSV or XLSX; defaults to links.xlsx, then links.csv',
@@ -753,6 +784,7 @@ def main():
     parser.add_argument('--max-full-mib', type=int, default=64)
     parser.add_argument('--workers', type=int, default=12)
     parser.add_argument('--per-host', type=int, default=3)
+    parser.add_argument('--previous-results', type=Path, help='Previous output CSV for explicitly labeled last-verified dates')
     args = parser.parse_args()
     if not (1 <= args.workers <= 64 and 1 <= args.per_host <= 64 and 1 <= args.max_full_mib <= 512):
         parser.error('Use 1–64 workers/per-host and 1–512 MiB for the complete-transfer limit.')
@@ -772,6 +804,8 @@ def main():
     with httpx.Client(follow_redirects=True, max_redirects=8, limits=limits,
                       headers={'User-Agent': 'PDF-Properties-Reader/1.0'}) as client:
         results = batch(unique, client, args, os.environ.get('PDF_PASSWORD', ''))
+    if args.previous_results:
+        retain_verified_dates(results, args.previous_results, headers[idx])
     urls = [url for url, _ in pairs]
     save_results(args.output, headers, rows, urls, results)
     totals = Counter(results[u]['pdf_status'] if u else 'invalid_url' for u in urls)

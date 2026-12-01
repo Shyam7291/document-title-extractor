@@ -26,3 +26,11 @@ PYTHONPATH=src python -m unittest discover -s tests
 ```
 
 The extractor reuses results for duplicate links, follows redirects, and retries transient failures. Defaults are 12 concurrent jobs, up to 3 per input hostname and a 64 MiB limit per complete transfer. PDF bytes are kept in memory. Run `python src/pdf_dates.py --help` to see the options.
+
+### When a publisher returns HTTP 403
+
+`access_denied` means the publisher refused the request from that runner. With the full-read option enabled, the extractor also tries one ordinary GET after a range request receives 403. If both are refused, enabling the same option again does not resolve the denial.
+
+The workflow looks up the exact URL in the previous output CSV. When a current read is denied or requires a disallowed full transfer, it can show previously observed dates with `pdf_date_source=last_verified` and the original `pdf_dates_verified_utc`. The status and request details still describe the current attempt. `live` means the dates were read in that run. A URL without a dated prior observation stays blank if access is denied.
+
+For a new URL that GitHub cannot read, run the local commands above from a network with authorized access to the document and commit the exported CSV to seed that URL's history.
