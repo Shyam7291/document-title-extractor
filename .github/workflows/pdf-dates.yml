@@ -1,0 +1,57 @@
+name: Extract PDF dates
+
+on:
+  workflow_dispatch:
+    inputs:
+      allow_full:
+        description: Allow complete PDFs in memory when partial reads are insufficient
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pdf-dates-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Extract dates and prepare the preview
+        env:
+          ALLOW_FULL: ${{ inputs.allow_full }}
+          PDF_PASSWORD: ${{ secrets.PDF_PASSWORD }}
+        run: |
+          args=()
+          if [[ "$ALLOW_FULL" == "true" ]]; then args+=(--allow-full); fi
+          input=data/input/links.csv
+          if [[ -f data/input/links.xlsx ]]; then input=data/input/links.xlsx; fi
+          python src/pdf_dates.py "$input" "${args[@]}" -o "$RUNNER_TEMP/pdf_dates.xlsx"
+          python src/export_results.py "$RUNNER_TEMP/pdf_dates.xlsx" data/output/pdf_dates.csv
+      - name: Publish the CSV to this branch
+        run: |
+          git add -- data/output/pdf_dates.csv
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Refresh PDF date results"
+            git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+          fi
+          echo "[View PDF dates]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$(git rev-parse HEAD)/data/output/pdf_dates.csv)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-dates-excel
+          path: ${{ runner.temp }}/pdf_dates.xlsx
+          retention-days: 7
