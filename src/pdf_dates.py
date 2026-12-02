@@ -10,6 +10,7 @@ import logging
 import os
 import random
 import re
+import ssl
 import sys
 import tempfile
 import time
@@ -773,6 +774,13 @@ def retain_verified_dates(results, previous_csv, url_column):
             row['pdf_review'] = (notice + ' ' + review).strip()
 
 
+def tls_verification():
+    """Use Windows trust roots unless the user configured a CA bundle for HTTPX."""
+    if sys.platform == 'win32' and not (os.getenv('SSL_CERT_FILE') or os.getenv('SSL_CERT_DIR')):
+        return ssl.create_default_context()
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', type=Path, help='CSV or XLSX; defaults to links.xlsx, then links.csv',
@@ -801,7 +809,7 @@ def main():
     unique = {url: host for url, host in pairs if url}
     print(f'Processing {len(rows)} rows, {len(unique)} unique HTTP(S) links.', flush=True)
     limits = httpx.Limits(max_connections=args.workers, max_keepalive_connections=args.workers)
-    with httpx.Client(follow_redirects=True, max_redirects=8, limits=limits,
+    with httpx.Client(verify=tls_verification(), follow_redirects=True, max_redirects=8, limits=limits,
                       headers={'User-Agent': 'PDF-Properties-Reader/1.0'}) as client:
         results = batch(unique, client, args, os.environ.get('PDF_PASSWORD', ''))
     if args.previous_results:
