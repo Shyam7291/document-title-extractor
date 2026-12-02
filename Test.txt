@@ -1,0 +1,6 @@
+import httpx
+url = input("Paste one failed PDF link: ").strip()
+with httpx.stream("GET", url, follow_redirects=True, timeout=20,
+                  headers={"Range": "bytes=0-63", "Accept-Encoding": "identity",
+                           "User-Agent": "PDF-Properties-Reader/1.0"}) as response:
+    print(response.status_code, response.headers.get("content-type"))
